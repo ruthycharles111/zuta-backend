@@ -1,0 +1,48 @@
+#!/bin/sh
+set -eu
+
+DATA_DIR="/pb/pb_data"
+CONFIG="/etc/litestream.yml"
+
+mkdir -p "$DATA_DIR"
+
+# Restore any missing database files from the Litestream replica.
+for db in data.db auxiliary.db logs.db; do
+  if [ ! -f "$DATA_DIR/$db" ]; then
+    echo "[zuwa] attempting restore of $db from IDrive E2..."
+    litestream restore -if-db-not-exists -if-replica-exists -config "$CONFIG" "$DATA_DIR/$db" || true
+  fi
+done
+
+echo "[zuwa] starting PocketBase..."
+/pb/pocketbase serve \
+  --http=0.0.0.0:8090 \
+  --dir="$DATA_DIR" \
+  --migrationsDir=/pb/pb_migrations \
+  --hooksDir=/pb/pb_hooks &
+PB_PID=$!
+
+# Wait for PocketBase to create all SQLite files before starting replication.
+for db in data.db auxiliary.db logs.db; do
+  for _ in $(seq 1 50); do
+    [ -f "$DATA_DIR/$db" ] && break
+    sleep 0.2
+  done
+done
+
+if [ -f "$DATA_DIR/data.db" ]; then
+  echo "[zuwa] starting Litestream replication to IDrive E2..."
+  litestream replicate -config "$CONFIG" &
+  LITESTREAM_PID=$!
+else
+  echo "[zuwa] WARNING: data.db not found; Litestream not started."
+fi
+
+cleanup() {
+  [ -n "${LITESTREAM_PID:-}" ] && kill "$LITESTREAM_PID" 2>/dev/null || true
+  kill "$PB_PID" 2>/dev/null || true
+  wait "$PB_PID" 2>/dev/null || true
+}
+trap cleanup EXIT INT TERM
+
+wait "$PB_PID"

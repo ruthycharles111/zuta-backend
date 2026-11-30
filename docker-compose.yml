@@ -1,0 +1,23 @@
+services:
+  zuwa:
+    build:
+      context: .
+      args:
+        PB_VERSION: ${PB_VERSION}
+        LITESTREAM_VERSION: ${LITESTREAM_VERSION}
+        LITESTREAM_ASSET: ${LS_ASSET}
+    ports:
+      - "8090:8090"
+    env_file:
+      - .env
+    volumes:
+      - zuwa_pb_data:/pb/pb_data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8090/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  zuwa_pb_data:

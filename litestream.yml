@@ -1,0 +1,33 @@
+dbs:
+  - path: /pb/pb_data/data.db
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      path: zuwa/data.db
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: ${LITESTREAM_REGION}
+      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      force-path-style: true
+
+  - path: /pb/pb_data/auxiliary.db
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      path: zuwa/auxiliary.db
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: ${LITESTREAM_REGION}
+      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      force-path-style: true
+
+  - path: /pb/pb_data/logs.db
+    replica:
+      type: s3
+      bucket: ${LITESTREAM_BUCKET}
+      path: zuwa/logs.db
+      endpoint: ${LITESTREAM_ENDPOINT}
+      region: ${LITESTREAM_REGION}
+      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
+      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      force-path-style: true
