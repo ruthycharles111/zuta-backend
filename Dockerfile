@@ -1,7 +1,8 @@
 FROM alpine:3.20 AS fetch
-ARG PB_VERSION
-ARG LITESTREAM_VERSION
-ARG LITESTREAM_ASSET
+ARG PB_VERSION=0.40.6
+ARG LITESTREAM_VERSION=0.5.18
+# FIX: Hardcode the exact asset name so Render doesn't need to pass it
+ARG LITESTREAM_ASSET=litestream-0.5.18-linux-x86_64.tar.gz
 
 RUN apk add --no-cache wget unzip tar
 
