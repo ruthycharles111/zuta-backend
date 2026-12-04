@@ -6,7 +6,6 @@ CONFIG="/etc/litestream.yml"
 
 mkdir -p "$DATA_DIR"
 
-# Restore only data.db and auxiliary.db
 for db in data.db auxiliary.db; do
   if [ ! -f "$DATA_DIR/$db" ]; then
     echo "[zuwa] attempting restore of $db from IDrive E2..."
@@ -22,7 +21,7 @@ echo "[zuwa] starting PocketBase..."
   --hooksDir=/pb/pb_hooks &
 PB_PID=$!
 
-# Wait for PocketBase to create all SQLite files
+# Wait for PocketBase to create SQLite files
 for db in data.db auxiliary.db; do
   for _ in $(seq 1 50); do
     [ -f "$DATA_DIR/$db" ] && break
@@ -30,9 +29,12 @@ for db in data.db auxiliary.db; do
   done
 done
 
-# FORCEFUL FIX: Auto-create superuser if it doesn't exist
 echo "[zuwa] ensuring superuser exists..."
 /pb/pocketbase superuser upsert admin@zuwa.local 'ChangeMe123!' || true
+
+# CRITICAL FIX: Wait 5 seconds for PocketBase to finish database migrations before Litestream locks the file
+echo "[zuwa] waiting for migrations to complete before starting Litestream..."
+sleep 5
 
 if [ -f "$DATA_DIR/data.db" ]; then
   echo "[zuwa] starting Litestream replication to IDrive E2..."
