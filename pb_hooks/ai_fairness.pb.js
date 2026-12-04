@@ -1,50 +1,24 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 routerAdd("POST", "/api/ai/fair-recommend", (c) => {
-    // No body parsing. The endpoint works with an empty body.
+    let aiMessage = "Discover top merchants in Aba!";
+    let shopName = "Aba Market";
+
+    // 1. Safely try to get ONE shop
     try {
-        // 1. Fetch verified shops
-        let shops = [];
-        try {
-            shops = $app.findRecordsByFilter("shops", "verificationStatus = 'verified'", "-created", 10, 0);
-        } catch (dbErr) {
-            console.log("DB filter error:", dbErr);
-            return c.json(500, { error: "Database query failed", details: dbErr.message });
+        const shops = $app.findRecordsByFilter("shops", "", "created", 1, 0);
+        if (shops && shops.length > 0) {
+            shopName = shops[0].get("name");
         }
+    } catch (e) {
+        console.log("DB Error:", e);
+    }
 
-        if (shops.length === 0) {
-            return c.json(200, { message: "No verified shops available yet." });
-        }
-
-        // 2. Find the shop with the fewest orders (Fairness logic)
-        let targetShop = shops[0];
-        let minOrders = 999999;
-        for (let i = 0; i < shops.length; i++) {
-            try {
-                const orders = $app.findRecordsByFilter("orders", `shop = '${shops[i].id}'`, "-created", 1000, 0);
-                if (orders.length < minOrders) {
-                    minOrders = orders.length;
-                    targetShop = shops[i];
-                }
-            } catch (orderErr) {
-                console.log("Order count error for shop", shops[i].id, orderErr);
-            }
-        }
-
-        // 3. Check Groq API key
+    // 2. Safely try to call Groq
+    try {
         const secret = $os.getenv("GROQ_API_KEY");
-        if (!secret) {
-            return c.json(500, { error: "GROQ_API_KEY is missing in Render environment variables." });
-        }
-
-        // 4. Call Groq (OpenAI‑compatible endpoint)
-        const prompt = `You are the ZUTA Marketplace AI. A customer is browsing. We want to promote fairness. 
-        Write a short, 1‑sentence friendly message encouraging them to check out a verified shop named "${targetShop.get("name")}" 
-        located at "${targetShop.get("address") || 'Aba Market'}". Mention that they have great products. Keep it under 25 words.`;
-
-        let aiResponse = null;
-        try {
-            aiResponse = $http.send({
+        if (secret) {
+            const res = $http.send({
                 url: "https://api.groq.com/openai/v1/chat/completions",
                 method: "POST",
                 headers: {
@@ -53,38 +27,21 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                 },
                 body: JSON.stringify({
                     model: "openai/gpt-oss-120b",
-                    messages: [{ role: "user", content: prompt }],
-                    max_tokens: 60
-                }),
-                timeout: 30
+                    messages: [{ role: "user", content: "Say hello to " + shopName }],
+                    max_tokens: 20
+                })
             });
-        } catch (httpErr) {
-            // This catches network/timeout errors. We log but do NOT crash.
-            console.log("Groq network request failed:", httpErr);
-        }
-
-        // 5. Build the response. If Groq failed, use the fallback message.
-        let aiMessage = `Discover ${targetShop.get("name")}, one of our trusted verified merchants in Aba!`;
-        
-        if (aiResponse) {
-            if (aiResponse.statusCode === 200 && aiResponse.json.choices && aiResponse.json.choices.length > 0) {
-                aiMessage = aiResponse.json.choices[0].message.content.trim();
-            } else {
-                console.log("Groq returned non‑200 status:", aiResponse.statusCode);
-                console.log("Groq error body:", JSON.stringify(aiResponse.json));
+            if (res.statusCode === 200 && res.json && res.json.choices && res.json.choices.length > 0) {
+                aiMessage = res.json.choices[0].message.content;
             }
         }
-
-        return c.json(200, {
-            shopId: targetShop.id,
-            shopName: targetShop.get("name"),
-            shopLogo: targetShop.get("logo"),
-            aiMessage: aiMessage
-        });
-
-    } catch (globalErr) {
-        // Log the real error. This will appear in Render logs.
-        console.log("CRITICAL ERROR IN AI HOOK:", globalErr);
-        return c.json(500, { error: "Global hook failure", details: globalErr.message });
+    } catch (e) {
+        console.log("AI Error:", e);
     }
+
+    // ALWAYS return 200
+    return c.json(200, {
+        shopName: shopName,
+        aiMessage: aiMessage
+    });
 });
