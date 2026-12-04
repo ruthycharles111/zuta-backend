@@ -1,13 +1,16 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 routerAdd("POST", "/api/ai/fair-recommend", (c) => {
+    let aiMessage = "Discover top verified merchants in Aba!";
+    let targetShopId = "";
+    let targetShopName = "";
+    let targetShopLogo = "";
+
     try {
-        // BULLETPROOF: Fetch all shops and filter in pure JavaScript
         const allShops = $app.findAllRecords("shops");
         let verifiedShops = [];
         
         for (let i = 0; i < allShops.length; i++) {
-            // Check if the string is exactly "verified" (case-sensitive)
             if (allShops[i].getString("verificationStatus") === "verified") {
                 verifiedShops.push(allShops[i]);
             }
@@ -17,7 +20,6 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
             return c.json(200, { message: "No verified shops available yet." });
         }
 
-        // Fairness logic (find shop with least orders)
         let targetShop = verifiedShops[0];
         let minOrders = 999999;
         
@@ -28,15 +30,19 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                     minOrders = orders.length;
                     targetShop = verifiedShops[i];
                 }
-            } catch (orderErr) {}
+            } catch (e) {}
         }
 
-        // Groq AI Call
-        const secret = $os.getenv("GROQ_API_KEY");
-        let aiMessage = `Discover ${targetShop.get("name")}, one of our trusted verified merchants in Aba!`;
+        targetShopId = targetShop.id;
+        targetShopName = targetShop.get("name");
+        targetShopLogo = targetShop.get("logo");
         
+        // Default fallback message
+        aiMessage = `Discover ${targetShopName}, one of our trusted verified merchants in Aba!`;
+
+        const secret = $os.getenv("GROQ_API_KEY");
         if (secret) {
-            const prompt = `You are the ZUTA Marketplace AI. Write a short, 1-sentence friendly message encouraging a customer to check out a verified shop named "${targetShop.get("name")}". Mention they have great products. Keep it under 25 words.`;
+            const prompt = `You are the ZUTA Marketplace AI. Write a short, 1-sentence friendly message encouraging a customer to check out a verified shop named "${targetShopName}". Mention they have great products. Keep it under 25 words.`;
             
             try {
                 const res = $http.send({
@@ -49,27 +55,32 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                     body: JSON.stringify({
                         model: "openai/gpt-oss-120b",
                         messages: [{ role: "user", content: prompt }],
-                        max_tokens: 60
+                        max_tokens: 150 // INCREASED: Allow space for reasoning tokens
                     }),
                     timeout: 20
                 });
                 
-                if (res.statusCode === 200 && res.json.choices && res.json.choices.length > 0) {
-                    aiMessage = res.json.choices[0].message.content.trim();
+                if (res.statusCode === 200 && res.json && res.json.choices && res.json.choices.length > 0) {
+                    const content = res.json.choices[0].message.content;
+                    // ONLY overwrite if the AI actually returned text
+                    if (content && content.trim().length > 0) {
+                        aiMessage = content.trim();
+                    }
                 }
-            } catch (httpErr) {
-                console.log("Groq Network Error:", httpErr);
+            } catch (err) {
+                console.log("Groq Network Error:", err);
             }
         }
 
         return c.json(200, {
-            shopId: targetShop.id,
-            shopName: targetShop.get("name"),
-            shopLogo: targetShop.get("logo"),
+            shopId: targetShopId,
+            shopName: targetShopName,
+            shopLogo: targetShopLogo,
             aiMessage: aiMessage
         });
 
     } catch (err) {
+        console.log("Global Error:", err);
         return c.json(200, { message: "Fallback triggered.", aiMessage: "Discover top merchants in Aba!" });
     }
 });
