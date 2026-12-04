@@ -2,26 +2,30 @@
 
 routerAdd("POST", "/api/ai/fair-recommend", (c) => {
     try {
-        // FIXED: The correct way to read JSON body in PocketBase v0.40
-        const body = new DynamicModel({ categoryId: "" });
-        c.bind(body);
-        const categoryId = body.categoryId;
+        let categoryId = "";
+        try {
+            const body = new DynamicModel({ categoryId: "" });
+            c.bind(body);
+            categoryId = body.categoryId;
+        } catch (bindErr) {
+            console.log("Body bind failed, continuing with empty body:", bindErr);
+        }
 
         let shops = [];
         try {
             let filterStr = "verificationStatus = 'verified'";
             if (categoryId) filterStr += ` && category = '${categoryId}'`;
             shops = $app.findRecordsByFilter("shops", filterStr, "-created", 10, 0);
-        } catch (e) {
-            console.log("Filter error:", e);
-            return c.json(500, { error: "Shop filter failed", details: e.message });
+        } catch (dbErr) {
+            return c.json(500, { error: "Database query failed", details: dbErr.message });
         }
 
-        if (shops.length === 0) return c.json(200, { message: "No verified shops available yet." });
+        if (shops.length === 0) {
+            return c.json(200, { message: "No verified shops available yet." });
+        }
 
         let targetShop = shops[0];
         let minOrders = 999999;
-
         for (let i = 0; i < shops.length; i++) {
             try {
                 const orders = $app.findRecordsByFilter("orders", `shop = '${shops[i].id}'`, "-created", 1000, 0);
@@ -29,43 +33,50 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                     minOrders = orders.length;
                     targetShop = shops[i];
                 }
-            } catch (e) {
-                console.log("Order count error for shop", shops[i].id, e);
+            } catch (orderErr) {
+                console.log("Order count failed for shop " + shops[i].id + ":", orderErr);
             }
         }
 
-        const secret = $os.getenv("MISTRAL_API_KEY");
-        if (!secret) return c.json(500, { error: "Mistral API key missing on server." });
+        // ✅ GROQ: Free tier, no credit card, OpenAI-compatible
+        const secret = $os.getenv("GROQ_API_KEY");
+        if (!secret) {
+            return c.json(500, { error: "GROQ_API_KEY is missing in Render environment variables." });
+        }
 
         const prompt = `You are the ZUTA Marketplace AI. A customer is browsing. We want to promote fairness. 
         Write a short, 1-sentence friendly message encouraging them to check out a verified shop named "${targetShop.get("name")}" 
         located at "${targetShop.get("address") || 'Aba Market'}". Mention that they have great products. Keep it under 25 words.`;
 
-        let res;
+        let aiResponse = null;
         try {
-            res = $http.send({
-                url: "https://api.mistral.ai/v1/chat/completions",
+            aiResponse = $http.send({
+                url: "https://api.groq.com/openai/v1/chat/completions",
                 method: "POST",
                 headers: {
                     "Authorization": "Bearer " + secret,
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    model: "mistral-small-latest",
+                    model: "openai/gpt-oss-120b", // ✅ Free-tier Groq model
                     messages: [{ role: "user", content: prompt }],
                     max_tokens: 60
-                })
+                }),
+                timeout: 30
             });
-        } catch (e) {
-            console.log("Mistral network request failed:", e);
+        } catch (httpErr) {
+            console.log("Groq network request threw an exception:", httpErr);
         }
 
         let aiMessage = `Discover ${targetShop.get("name")}, one of our trusted verified merchants in Aba!`;
         
-        if (res && res.statusCode === 200 && res.json.choices && res.json.choices.length > 0) {
-            aiMessage = res.json.choices[0].message.content.trim();
-        } else if (res) {
-            console.log("Mistral API returned an error:", res.statusCode, JSON.stringify(res.json));
+        if (aiResponse) {
+            if (aiResponse.statusCode === 200 && aiResponse.json.choices && aiResponse.json.choices.length > 0) {
+                aiMessage = aiResponse.json.choices[0].message.content.trim();
+            } else {
+                console.log("Groq returned non-200 status:", aiResponse.statusCode);
+                console.log("Groq error body:", JSON.stringify(aiResponse.json));
+            }
         }
 
         return c.json(200, {
@@ -74,8 +85,9 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
             shopLogo: targetShop.get("logo"),
             aiMessage: aiMessage
         });
-    } catch (err) {
-        console.log("Unhandled error in AI endpoint:", err);
-        return c.json(500, { error: "Internal server error", details: err.message });
+
+    } catch (globalErr) {
+        console.log("CRITICAL ERROR IN AI HOOK:", globalErr);
+        return c.json(500, { error: "Global hook failure", details: globalErr.message });
     }
 });
