@@ -1,22 +1,14 @@
 /// <reference path="../pb_data/types.d.ts" />
 
 routerAdd("POST", "/api/ai/fair-recommend", (c) => {
+    // No body parsing. The endpoint works with an empty body.
     try {
-        let categoryId = "";
-        try {
-            const body = new DynamicModel({ categoryId: "" });
-            c.bind(body);
-            categoryId = body.categoryId;
-        } catch (bindErr) {
-            console.log("Body bind failed, continuing with empty body:", bindErr);
-        }
-
+        // 1. Fetch verified shops
         let shops = [];
         try {
-            let filterStr = "verificationStatus = 'verified'";
-            if (categoryId) filterStr += ` && category = '${categoryId}'`;
-            shops = $app.findRecordsByFilter("shops", filterStr, "-created", 10, 0);
+            shops = $app.findRecordsByFilter("shops", "verificationStatus = 'verified'", "-created", 10, 0);
         } catch (dbErr) {
+            console.log("DB filter error:", dbErr);
             return c.json(500, { error: "Database query failed", details: dbErr.message });
         }
 
@@ -24,6 +16,7 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
             return c.json(200, { message: "No verified shops available yet." });
         }
 
+        // 2. Find the shop with the fewest orders (Fairness logic)
         let targetShop = shops[0];
         let minOrders = 999999;
         for (let i = 0; i < shops.length; i++) {
@@ -34,18 +27,19 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                     targetShop = shops[i];
                 }
             } catch (orderErr) {
-                console.log("Order count failed for shop " + shops[i].id + ":", orderErr);
+                console.log("Order count error for shop", shops[i].id, orderErr);
             }
         }
 
-        // ✅ GROQ: Free tier, no credit card, OpenAI-compatible
+        // 3. Check Groq API key
         const secret = $os.getenv("GROQ_API_KEY");
         if (!secret) {
             return c.json(500, { error: "GROQ_API_KEY is missing in Render environment variables." });
         }
 
+        // 4. Call Groq (OpenAI‑compatible endpoint)
         const prompt = `You are the ZUTA Marketplace AI. A customer is browsing. We want to promote fairness. 
-        Write a short, 1-sentence friendly message encouraging them to check out a verified shop named "${targetShop.get("name")}" 
+        Write a short, 1‑sentence friendly message encouraging them to check out a verified shop named "${targetShop.get("name")}" 
         located at "${targetShop.get("address") || 'Aba Market'}". Mention that they have great products. Keep it under 25 words.`;
 
         let aiResponse = null;
@@ -58,23 +52,25 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
                     "Content-Type": "application/json"
                 },
                 body: JSON.stringify({
-                    model: "openai/gpt-oss-120b", // ✅ Free-tier Groq model
+                    model: "openai/gpt-oss-120b",
                     messages: [{ role: "user", content: prompt }],
                     max_tokens: 60
                 }),
                 timeout: 30
             });
         } catch (httpErr) {
-            console.log("Groq network request threw an exception:", httpErr);
+            // This catches network/timeout errors. We log but do NOT crash.
+            console.log("Groq network request failed:", httpErr);
         }
 
+        // 5. Build the response. If Groq failed, use the fallback message.
         let aiMessage = `Discover ${targetShop.get("name")}, one of our trusted verified merchants in Aba!`;
         
         if (aiResponse) {
             if (aiResponse.statusCode === 200 && aiResponse.json.choices && aiResponse.json.choices.length > 0) {
                 aiMessage = aiResponse.json.choices[0].message.content.trim();
             } else {
-                console.log("Groq returned non-200 status:", aiResponse.statusCode);
+                console.log("Groq returned non‑200 status:", aiResponse.statusCode);
                 console.log("Groq error body:", JSON.stringify(aiResponse.json));
             }
         }
@@ -87,6 +83,7 @@ routerAdd("POST", "/api/ai/fair-recommend", (c) => {
         });
 
     } catch (globalErr) {
+        // Log the real error. This will appear in Render logs.
         console.log("CRITICAL ERROR IN AI HOOK:", globalErr);
         return c.json(500, { error: "Global hook failure", details: globalErr.message });
     }
