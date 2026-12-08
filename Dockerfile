@@ -1,18 +1,15 @@
 FROM alpine:3.20 AS fetch
-ARG PB_VERSION=0.40.6
-ARG LITESTREAM_VERSION=0.5.19
-ARG LITESTREAM_ASSET=litestream-0.5.19-linux-x86_64.tar.gz
 
 RUN apk add --no-cache wget unzip tar
 
-RUN test -n "$PB_VERSION" || (echo "PB_VERSION is empty" && exit 1)
+# 1. Download PocketBase v0.40.6 (Hardcoded URL)
 RUN wget -q -O /tmp/pb.zip \
-      "https://github.com/pocketbase/pocketbase/releases/download/v${PB_VERSION}/pocketbase_${PB_VERSION}_linux_amd64.zip" \
+      "https://github.com/pocketbase/pocketbase/releases/download/v0.40.6/pocketbase_0.40.6_linux_amd64.zip" \
  && unzip /tmp/pb.zip -d /out
 
-RUN test -n "$LITESTREAM_VERSION" || (echo "LITESTREAM_VERSION is empty" && exit 1)
+# 2. Download Litestream v0.5.19 (Hardcoded URL - NO VARIABLES)
 RUN wget -q -O /tmp/litestream.tar.gz \
-      "https://github.com/benbjohnson/litestream/releases/download/v${LITESTREAM_VERSION}/${LITESTREAM_ASSET}" \
+      "https://github.com/benbjohnson/litestream/releases/download/v0.5.19/litestream-0.5.19-linux-x86_64.tar.gz" \
  && tar -xzf /tmp/litestream.tar.gz -C /out litestream
 
 FROM alpine:3.20
