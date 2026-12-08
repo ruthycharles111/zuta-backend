@@ -3,24 +3,24 @@ dbs:
     replica:
       type: s3
       bucket: ${LITESTREAM_BUCKET}
-      path: zuwa-v2/data.db
+      path: zuwa-b2/data.db
       endpoint: ${LITESTREAM_ENDPOINT}
       region: ${LITESTREAM_REGION}
       access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
       secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
       force-path-style: true
-      sign-payload: true   # 🔑 THIS IS THE CRITICAL FIX
+      sign-payload: true
       auto-recover: true
 
   - path: /pb/pb_data/auxiliary.db
     replica:
       type: s3
       bucket: ${LITESTREAM_BUCKET}
-      path: zuwa-v2/auxiliary.db
+      path: zuwa-b2/auxiliary.db
       endpoint: ${LITESTREAM_ENDPOINT}
       region: ${LITESTREAM_REGION}
       access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
       secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
       force-path-style: true
-      sign-payload: true   # 🔑 THIS IS THE CRITICAL FIX
+      sign-payload: true
       auto-recover: true
