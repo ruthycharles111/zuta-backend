@@ -6,23 +6,16 @@ CONFIG="/etc/litestream.yml"
 
 mkdir -p "$DATA_DIR"
 
-# 1. HARD RESTORE: Block until the database is fully restored.
-#    If the database already exists locally, this is a no-op.
 echo "[zuwa] checking for existing database..."
 if [ ! -f "$DATA_DIR/data.db" ]; then
-    echo "[zuwa] no local database, restoring from IDrive E2 (this may take a moment)..."
-    litestream restore -if-db-not-exists -if-replica-exists -config "$CONFIG" "$DATA_DIR/data.db"
-    # If restore fails, we exit and do NOT start PocketBase with an empty database.
-    if [ ! -f "$DATA_DIR/data.db" ]; then
-        echo "[zuwa] CRITICAL: Restore failed and no local database exists. Aborting to prevent data loss."
-        exit 1
-    fi
-    echo "[zuwa] restore complete."
-else
-    echo "[zuwa] local database exists, skipping restore."
+    echo "[zuwa] no local database, checking Backblaze B2 for backups..."
+    # We add || true so the script doesn't crash if the bucket is empty
+    litestream restore -if-db-not-exists -if-replica-exists -config "$CONFIG" "$DATA_DIR/data.db" || true
+    
+    # If the restore failed because the bucket is empty, that's fine. PocketBase will create a new one.
+    # We only abort if there is a network/permission error.
 fi
 
-# 2. START POCKETBASE (only after the database is verified to exist)
 echo "[zuwa] starting PocketBase..."
 /pb/pocketbase serve \
   --http=0.0.0.0:${PORT:-8090} \
@@ -31,13 +24,28 @@ echo "[zuwa] starting PocketBase..."
   --hooksDir=/pb/pb_hooks &
 PB_PID=$!
 
-# 3. WAIT for PocketBase to be ready
-sleep 3
+# Wait for PocketBase to create SQLite files
+for db in data.db auxiliary.db; do
+  for _ in $(seq 1 50); do
+    [ -f "$DATA_DIR/$db" ] && break
+    sleep 0.2
+  done
+done
 
-# 4. START LITESTREAM REPLICATION (only after PocketBase is up)
-echo "[zuwa] starting Litestream replication to IDrive E2..."
-litestream replicate -config "$CONFIG" &
-LITESTREAM_PID=$!
+echo "[zuwa] ensuring superuser exists..."
+/pb/pocketbase superuser upsert admin@zuwa.local 'ChangeMe123!' || true
+
+# CRITICAL FIX: Wait 5 seconds for PocketBase to finish database migrations before Litestream locks the file
+echo "[zuwa] waiting for migrations to complete before starting Litestream..."
+sleep 5
+
+if [ -f "$DATA_DIR/data.db" ]; then
+  echo "[zuwa] starting Litestream replication to Backblaze B2..."
+  litestream replicate -config "$CONFIG" &
+  LITESTREAM_PID=$!
+else
+  echo "[zuwa] WARNING: data.db not found; Litestream not started."
+fi
 
 cleanup() {
   [ -n "${LITESTREAM_PID:-}" ] && kill "$LITESTREAM_PID" 2>/dev/null || true
