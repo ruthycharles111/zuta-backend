@@ -2,12 +2,12 @@ dbs:
   - path: /pb/pb_data/data.db
     replica:
       type: s3
-      bucket: ${LITESTREAM_BUCKET}
+      bucket: zuta-backups
       path: zuwa-b2/data.db
-      endpoint: ${LITESTREAM_ENDPOINT}
-      region: ${LITESTREAM_REGION}
-      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
-      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      endpoint: https://s3.us-west-005.backblazeb2.com
+      region: us-west-005
+      access-key-id: 005845d41a6848c0000000001
+      secret-access-key: K005N8gAcD5A/RKqhXyPPvDiBubawu8
       force-path-style: true
       sign-payload: true
       auto-recover: true
@@ -15,12 +15,12 @@ dbs:
   - path: /pb/pb_data/auxiliary.db
     replica:
       type: s3
-      bucket: ${LITESTREAM_BUCKET}
+      bucket: zuta-backups
       path: zuwa-b2/auxiliary.db
-      endpoint: ${LITESTREAM_ENDPOINT}
-      region: ${LITESTREAM_REGION}
-      access-key-id: ${LITESTREAM_ACCESS_KEY_ID}
-      secret-access-key: ${LITESTREAM_SECRET_ACCESS_KEY}
+      endpoint: https://s3.us-west-005.backblazeb2.com
+      region: us-west-005
+      access-key-id: 005845d41a6848c0000000001
+      secret-access-key: K005N8gAcD5A/RKqhXyPPvDiBubawu8
       force-path-style: true
       sign-payload: true
       auto-recover: true
